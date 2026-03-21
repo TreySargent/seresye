@@ -247,8 +247,10 @@ add_rule__(EngineState0 = #seresye{join=Join},
                         {Np_node, NConds})
     end.
 
-%% @doc initializes the memory with a new alpha-present the facts
-%% In the Knowledge Base that satisfy the condition Cond
+%% @doc Populates an alpha-memory ETS table (Tab) with all facts from the
+%% knowledge base (Kb) that satisfy the condition Cond.  Called when a new
+%% alfa table is first created so that pre-existing facts are immediately
+%% visible to any rules that reference that condition.
 initialize_alfa(_, _, []) -> nil;
 initialize_alfa(Cond, Tab, [Fact | Other_fact]) ->
     Fun = prepare_match_alpha_fun(Cond),
@@ -594,6 +596,10 @@ make_struct(EngineState0 = #seresye{join=Join}, Rule, [Cond | T], P, Cur_node, N
     make_struct(EngineState1#seresye{alfa=Alfa1, join=Join1}, Rule, T,
                 P1, Cur_node1, Nod).
 
+%% @doc Returns the alfa table (ETS bag) associated with Cond in Alfa, or
+%% creates a new one if none exists yet.  Each alfa table holds the subset of
+%% knowledge-base facts that match a single rule condition — the alpha memory
+%% of the RETE algorithm.  Returns {UpdatedAlfa, {new|old, Tab}}.
 add_alfa(#seresye{kb=Kb, alfa=Alfa}, Cond) ->
     case is_present(Cond, Alfa) of
         false ->
@@ -666,7 +672,8 @@ remove_nodes(Node, EngineState0 = #seresye{join=Join, alfa=Alfa}) ->
         true -> EngineState0
     end.
 
-%% @doc occurs and if the condition Cond is present
+%% @doc Returns {true, Tab} when the condition Cond already has an alfa table
+%% in the Alfa list, otherwise returns false.
 is_present(_Cond, []) -> false;
 is_present(Cond, [{C1, Tab, _Alfa_fun} | Other_cond]) ->
     case same_cond(Cond, C1) of
@@ -783,6 +790,11 @@ signal(EngineState0 = #seresye{pending_actions=PAList}, Token, Sign, {Fun, Salie
 %%====================================================================
 %% Fact Assertion/Retraction Functions
 %%====================================================================
+%% @doc Iterates over every alfa table entry and tests whether Fact
+%% satisfies the entry's condition function.  When it does, the fact is
+%% inserted into (Sign=plus) or deleted from (Sign=minus) the
+%% corresponding ETS alpha-memory table, and the change is propagated
+%% through the join network.
 check_cond(EngineState, [], {_Fact, _Sign}) -> EngineState;
 check_cond(EngineState0, [{_C1, Tab, Alfa_fun} | T],
            {Fact, Sign}) ->
@@ -799,8 +811,8 @@ check_cond(EngineState0, [{_C1, Tab, Alfa_fun} | T],
         _Other -> check_cond(EngineState0, T, {Fact, Sign})
     end.
 
-%% @doc propagates the 'done' to all the nodes that follow the alpha-memory
-%% With an index tab
+%% @doc Looks up all join nodes that reference the alfa table Tab and
+%% propagates the fact event {Fact, Sign} through them.
 pass_fact(EngineState0 = #seresye{join=Join}, Tab, {Fact, Sign}) ->
     Succ_node_list = seresye_tree_list:lookup_all(Tab, Join),
     {Join1, EngineState1} = propagate(EngineState0, Succ_node_list,
@@ -855,10 +867,9 @@ pass_tok(EngineState0, [Tok | T], Children_list, Join) ->
     Children_list1 = refresh(Children_list, Join1),
     pass_tok(EngineState1, T, Children_list1, Join1).
 
-%% @doc Insert the token in Tok Beta_memory of Join_node, Token Tok
-%% compares the present with all the facts nell'alfa memory Associated
-%% with Join_node and if you have a successful propagates Token to the
-%% child nodes
+%% @doc Stores Token in the beta memory of each Join_node in Children_list,
+%% then tests it against the alfa-memory facts held by that join node.
+%% Tokens that pass the join test are propagated to the node's children.
 left_act(EngineState0, {_Token, _Sign}, [], Join) ->
     {Join, EngineState0};
 left_act(EngineState0, {Token, Sign}, [Join_node | T], Join) ->
