@@ -430,6 +430,60 @@ and Anna's brothers, we can use the following function call:
     8>
 
 
+Internal Architecture: Alfa Tables (Alpha Memory)
+--------------------------------------------------
+
+SERESYE implements the [RETE algorithm](http://en.wikipedia.org/wiki/Rete_algorithm)
+for efficient rule matching.  A central part of that algorithm is the concept of
+**alpha memory**, referred to in this codebase as *alfa tables*.
+
+### What are Alfa Tables?
+
+An **alfa table** is an [ETS](http://www.erlang.org/doc/man/ets.html) bag table
+that acts as a cache for the subset of knowledge-base facts that satisfy a
+single rule condition.  For every distinct condition pattern that appears in any
+rule, SERESYE maintains one alfa table.
+
+Each entry in the `alfa` list kept inside the `#seresye` record has the form:
+
+    {Cond, Tab, Alfa_fun}
+
+* `Cond` — the abstract-syntax-tree representation of the condition pattern
+  (e.g. `{female, X}` from a rule head).
+* `Tab` — the ETS table identifier.  The table stores every fact from the
+  knowledge base that currently matches `Cond`.
+* `Alfa_fun` — a compiled Erlang fun that returns `true` when called with a
+  fact that matches `Cond`, used to quickly test membership.
+
+### Lifecycle
+
+1. **Rule addition** (`add_alfa/2`) — when a new rule is added, `add_alfa/2`
+   is called for each condition in the rule.  If no alfa table yet exists for
+   that condition, a new ETS bag is created and immediately populated with all
+   knowledge-base facts that match the condition (`initialize_alfa/3`).  If a
+   table already exists (the condition is shared with another rule), the
+   existing table is reused.
+
+2. **Fact assertion / retraction** (`check_cond/3`) — whenever a fact is
+   asserted or retracted, `check_cond/3` iterates over every alfa table.  For
+   each table whose condition the fact satisfies, the fact is inserted into
+   (`plus`) or deleted from (`minus`) the ETS table.  The change is then
+   propagated through the join network via `pass_fact/3`.
+
+3. **Rule removal** (`remove_nodes/2`) — when the last rule that referenced an
+   alfa table is removed, `seresye_tree_list:is_present/2` confirms that no
+   other join node references the table before it is deleted with
+   `ets:delete/1`.
+
+### Why Alfa Tables?
+
+Without alpha memory, every new or retracted fact would have to be tested
+against every condition of every rule in full — an O(facts × conditions)
+scan on every update.  Alfa tables reduce this to an O(alfa tables) scan
+on update and O(1) lookup during join evaluation, significantly improving
+throughput for large knowledge bases.
+
+
 Conclusions
 -----------
 

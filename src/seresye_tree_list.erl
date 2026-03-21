@@ -69,8 +69,9 @@ get_root([Root | _T]) ->
 is_root({root, _, _, _, _}) -> true;
 is_root(_Node) -> false.
 
-%% @doc Check if there is an alpha-memory join_node
-%% true if there is at least one, otherwise false
+%% @doc Returns true if the alfa table Tab is referenced by at least one
+%% join node in the join network List, otherwise returns false.
+%% Used when removing rules to decide whether an alfa table can be deleted.
 is_present(_Tab, []) -> false;
 is_present(Tab, [Node | T]) ->
     case catch element(1,
@@ -86,12 +87,10 @@ is_present(Tab, [Node | T]) ->
             end
     end.
 
-%% @doc returns a list of all the elements associated with the List
-%% Key Key. If there is no element with the requested key
-%% The result is' an empty list  = Tab Key
-%% Key =% {Tab} Join_fun
-%% Key =% {p_node, Fun}
-%% Key =% {p_node, Fun {, _}}
+%% @doc Returns every join node in the network whose key references the
+%% alfa table Tab.  Used by pass_fact/3 to find all join nodes that must
+%% be notified when a fact is inserted into or removed from Tab.
+%% Key forms: {Tab, Join_fun} | {p_node, Fun} | {p_node, Fun, _}
 lookup_all(Key, [_Root | L]) ->
     lists:foldl(fun (Elem, ResultList) ->
                         case search(Key, Elem) of
